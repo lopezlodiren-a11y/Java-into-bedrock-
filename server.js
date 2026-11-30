@@ -22,7 +22,9 @@ const upload = multer({
 });
 
 app.use(express.static(path.join(__dirname, "public"), {
-  maxAge: process.env.NODE_ENV === "production" ? "1h" : 0
+  maxAge: 0, etag: true, setHeaders: (res, filePath) => {
+    if (filePath.endsWith(".js") || filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  }
 }));
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "Java2Bedrock Converter" });
@@ -70,8 +72,10 @@ app.post("/api/convert", upload.single("modFile"), (req, res) => {
 
   try {
     // Treat JAR/ZIP uploads only as archives. Never execute classes or scripts inside them.
+    console.log("Stage 1/4: opening archive");
     const sourceZip = new AdmZip(req.file.buffer);
     const entries = sourceZip.getEntries();
+    console.log(`Stage 2/4: ${entries.length} archive entries found`);
 
     if (entries.length > MAX_ARCHIVE_ENTRIES) {
       return res.status(413).json({ error: `This archive contains too many files (${entries.length}). Maximum supported: ${MAX_ARCHIVE_ENTRIES}.` });
@@ -92,6 +96,7 @@ app.post("/api/convert", upload.single("modFile"), (req, res) => {
     const hasQuilt = names.some(name => name === "quilt.mod.json");
     const hasForgeLegacy = names.some(name => /(^|\/)mcmod\.info$/i.test(name));
 
+    console.log("Stage 3/4: locating compatible PNG textures");
     const textureEntries = [];
     for (const entry of entries) {
       if (entry.isDirectory) continue;
@@ -151,6 +156,7 @@ app.post("/api/convert", upload.single("modFile"), (req, res) => {
     for (const item of textureEntries) {
       output.addFile(item.target, item.entry.getData());
     }
+    console.log(`Stage 4/4: writing pack with ${textureEntries.length} texture(s)`);
 
     // STORE avoids spending extra CPU recompressing PNG files already compressed internally.
     const mcpackBuffer = output.toBuffer({ compression: "STORE" });
