@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090d18">
+  <title>Java2Bedrock Converter</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-icon">J<span>↗</span>B</span><span>JAVA<span class="brand-accent">2</span>BEDROCK</span></a>
+    <div class="top-actions"><span class="server-status"><i></i> Server ready</span><a class="github-link" href="#how-it-works">How it works</a></div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow"><span class="spark">✦</span> COMMUNITY MOD TOOLKIT</div>
+      <h1>Bring your mods<br>to a <span>new world.</span></h1>
+      <p class="hero-copy">Analyze Minecraft Java mod archives and build a Bedrock resource-pack starter from compatible textures.</p>
+      <div class="hero-tags"><span>✧ Java Edition</span><span>→</span><span>◈ Bedrock Edition</span></div>
+    </section>
+
+    <section class="workspace">
+      <div class="section-head"><div><div class="step-label">01 / UPLOAD</div><h2>Choose your Java mod</h2></div><span class="file-limit">MAX 100 MB</span></div>
+      <label class="drop-zone" id="dropZone" for="modFile">
+        <input id="modFile" type="file" accept=".jar,.zip">
+        <span class="upload-icon">↑</span>
+        <strong>Drop your mod file here</strong>
+        <span class="muted">or <em>browse files</em> on your device</span>
+        <span class="formats">SUPPORTED FORMATS <b>.JAR</b> <b>.ZIP</b></span>
+      </label>
+      <div class="selected-file hidden" id="selectedFile"><span class="file-icon">▤</span><div class="file-meta"><strong id="fileName">mod.jar</strong><small id="fileSize">0 MB</small></div><button id="removeFile" class="remove-btn" type="button" aria-label="Remove file">×</button></div>
+
+      <div class="conversion-row">
+        <div class="edition"><span class="edition-icon java-icon">J</span><div><small>SOURCE</small><strong>Java Mod</strong></div></div>
+        <div class="convert-arrow">⟶</div>
+        <div class="edition"><span class="edition-icon bedrock-icon">B</span><div><small>OUTPUT</small><strong>Bedrock Pack</strong></div></div>
+      </div>
+      <button id="convertBtn" class="convert-btn" disabled><span>✦</span> Analyze & Build Pack <span class="btn-arrow">→</span></button>
+      <p class="privacy-note">🔒 Files are processed in memory and are not saved by this demo server.</p>
+
+      <div class="progress-wrap hidden" id="progressWrap">
+        <div class="progress-title"><span id="progressText">Analyzing archive...</span><b id="progressPercent">0%</b></div>
+        <div class="progress-track"><div id="progressBar"></div></div>
+      </div>
+      <div class="result hidden" id="resultBox" role="status">
+        <div class="result-icon">✓</div><div class="result-content"><strong>Bedrock starter pack created!</strong><p id="resultDetails"></p><a id="downloadLink" class="download-btn" href="#">↓ Download .mcpack</a></div>
+      </div>
+      <div class="error hidden" id="errorBox" role="alert"></div>
+    </section>
+
+    <section class="features">
+      <div class="feature"><span>⌕</span><div><strong>Smart archive scan</strong><p>Checks mod metadata and texture folders.</p></div></div>
+      <div class="feature"><span>▧</span><div><strong>Texture extraction</strong><p>Copies supported PNG textures into pack folders.</p></div></div>
+      <div class="feature"><span>⬡</span><div><strong>Bedrock manifest</strong><p>Creates a starter pack with a valid manifest.</p></div></div>
+    </section>
+
+    <section class="info-panel" id="how-it-works">
+      <div class="info-heading"><span class="step-label">02 / KNOW BEFORE YOU CONVERT</span><h2>What can be converted?</h2></div>
+      <div class="info-grid">
+        <div><span class="can">✓</span><strong>Can be extracted</strong><p>PNG textures in common Java resource paths. A Bedrock resource-pack manifest and folder structure.</p></div>
+        <div><span class="cannot">!</span><strong>Needs manual rebuilding</strong><p>Java code, gameplay mechanics, entities, custom blocks, recipes, and many models or animations.</p></div>
+      </div>
+      <p class="notice">This tool does not run uploaded mod code. Always check the mod's license and get permission before redistributing its assets.</p>
+    </section>
+    <footer>JAVA2BEDROCK <span>•</span> An independent community utility. Not affiliated with Mojang or Microsoft.</footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
