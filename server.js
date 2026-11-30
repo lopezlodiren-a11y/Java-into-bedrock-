@@ -6,31 +6,46 @@ const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 20000;
+const MAX_EXTRACTED_BYTES = 300 * 1024 * 1024;
+const MAX_TEXTURES = 5000;
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 100 * 1024 * 1024, files: 1 },
-  fileFilter: (_req, file, cb) => {
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  fileFilter: (_req, file, callback) => {
     const name = (file.originalname || "").toLowerCase();
-    if (name.endsWith(".jar") || name.endsWith(".zip")) return cb(null, true);
-    cb(new Error("Please upload a Minecraft Java .jar or .zip file."));
+    if (name.endsWith(".jar") || name.endsWith(".zip")) return callback(null, true);
+    callback(new Error("Please upload a Minecraft Java .jar or .zip file."));
   }
 });
 
-app.use(express.static(path.join(__dirname, "public")));
-app.get("/api/health", (_req, res) => res.json({ ok: true, service: "Java2Bedrock Converter" }));
+app.use(express.static(path.join(__dirname, "public"), {
+  maxAge: process.env.NODE_ENV === "production" ? "1h" : 0
+}));
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, service: "Java2Bedrock Converter" });
+});
 
 function uuid() {
   return crypto.randomUUID();
 }
+
 function safeName(name) {
-  return path.basename(name || "converted-pack").replace(/[^a-z0-9-_]/gi, "_").slice(0, 48) || "converted-pack";
+  return path.basename(name || "converted-pack")
+    .replace(/[^a-z0-9-_]/gi, "_")
+    .slice(0, 48) || "converted-pack";
 }
+
 function toBedrockTexturePath(entryName) {
+  const normalized = entryName.replace(/\\/g, "/");
   const marker = "assets/minecraft/textures/";
-  const index = entryName.indexOf(marker);
+  const index = normalized.indexOf(marker);
   if (index < 0) return null;
-  const relative = entryName.slice(index + marker.length);
-  if (!relative.toLowerCase().endsWith(".png") || relative.includes("..")) return null;
+
+  const relative = normalized.slice(index + marker.length);
+  if (!relative.toLowerCase().endsWith(".png") || relative.split("/").includes("..")) return null;
 
   const parts = relative.split("/");
   const first = (parts.shift() || "").toLowerCase();
@@ -42,50 +57,76 @@ function toBedrockTexturePath(entryName) {
     painting: "painting", map: "map"
   };
   const category = categoryMap[first] || "misc";
-  const rest = parts.join("/");
-  return `textures/${category}/${rest}`;
+  return `textures/${category}/${parts.join("/")}`;
 }
 
 app.post("/api/convert", upload.single("modFile"), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "Choose a .jar or .zip file first." });
+  if (!req.file) {
+    return res.status(400).json({ error: "Choose a .jar or .zip file first." });
+  }
+
+  const startedAt = Date.now();
+  console.log(`Conversion started: ${req.file.originalname} (${req.file.size} bytes)`);
 
   try {
-    // Uploaded archives are inspected as data only. No Java code or scripts are executed.
+    // Treat JAR/ZIP uploads only as archives. Never execute classes or scripts inside them.
     const sourceZip = new AdmZip(req.file.buffer);
     const entries = sourceZip.getEntries();
-    const names = entries.map(e => e.entryName);
-    const hasFabric = names.some(n => n === "fabric.mod.json");
-    const hasForge = names.some(n => /(^|\/)META-INF\/mods\.toml$/i.test(n));
-    const hasQuilt = names.some(n => n === "quilt.mod.json");
-    const hasForgeLegacy = names.some(n => /(^|\/)mcmod\.info$/i.test(n));
-    const textureEntries = entries.filter(e => !e.isDirectory).map(e => ({
-      entry: e,
-      target: toBedrockTexturePath(e.entryName)
-    })).filter(x => x.target);
 
-    const packName = safeName(path.parse(req.file.originalname).name) + "-bedrock-starter";
-    const headerUuid = uuid();
-    const moduleUuid = uuid();
+    if (entries.length > MAX_ARCHIVE_ENTRIES) {
+      return res.status(413).json({ error: `This archive contains too many files (${entries.length}). Maximum supported: ${MAX_ARCHIVE_ENTRIES}.` });
+    }
+
+    let expandedBytes = 0;
+    for (const entry of entries) {
+      if (entry.isDirectory) continue;
+      expandedBytes += Number(entry.header && entry.header.size) || 0;
+      if (expandedBytes > MAX_EXTRACTED_BYTES) {
+        return res.status(413).json({ error: "The archive expands beyond the 300 MB safety limit. Try a smaller mod archive." });
+      }
+    }
+
+    const names = entries.map(entry => entry.entryName.replace(/\\/g, "/"));
+    const hasFabric = names.some(name => name === "fabric.mod.json");
+    const hasForge = names.some(name => /(^|\/)META-INF\/mods\.toml$/i.test(name));
+    const hasQuilt = names.some(name => name === "quilt.mod.json");
+    const hasForgeLegacy = names.some(name => /(^|\/)mcmod\.info$/i.test(name));
+
+    const textureEntries = [];
+    for (const entry of entries) {
+      if (entry.isDirectory) continue;
+      const target = toBedrockTexturePath(entry.entryName);
+      if (target) {
+        textureEntries.push({ entry, target });
+        if (textureEntries.length > MAX_TEXTURES) {
+          return res.status(413).json({ error: `This archive contains more than ${MAX_TEXTURES} candidate textures. Try a smaller mod archive.` });
+        }
+      }
+    }
+
+    const sourceBaseName = path.parse(req.file.originalname).name;
+    const packName = safeName(sourceBaseName) + "-bedrock-starter";
     const output = new AdmZip();
-    const packRoot = `${packName}/`;
 
     const manifest = {
       format_version: 2,
       header: {
-        name: `${path.parse(req.file.originalname).name} - Bedrock Resource Pack Starter`,
+        name: `${sourceBaseName} - Bedrock Resource Pack Starter`,
         description: "Generated by Java2Bedrock Converter. Review and finish this pack in a Bedrock add-on editor.",
-        uuid: headerUuid,
+        uuid: uuid(),
         version: [1, 0, 0],
         min_engine_version: [1, 20, 0]
       },
       modules: [{
         type: "resources",
-        uuid: moduleUuid,
+        uuid: uuid(),
         version: [1, 0, 0]
       }]
     };
-    output.addFile(packRoot + "manifest.json", Buffer.from(JSON.stringify(manifest, null, 2)));
-    output.addFile(packRoot + "CONVERSION-REPORT.txt", Buffer.from([
+
+    // A .mcpack must have manifest.json at the archive root, not inside an extra folder.
+    output.addFile("manifest.json", Buffer.from(JSON.stringify(manifest, null, 2)));
+    output.addFile("CONVERSION-REPORT.txt", Buffer.from([
       "JAVA2BEDROCK CONVERSION REPORT",
       "=============================",
       `Source file: ${req.file.originalname}`,
@@ -95,7 +136,7 @@ app.post("/api/convert", upload.single("modFile"), (req, res) => {
       "",
       "WHAT THIS OUTPUT IS",
       "This is a Bedrock resource-pack starter (.mcpack), not a complete Java mod conversion.",
-      "Compatible PNG textures under assets/minecraft/textures/ were copied into a Bedrock-style folder structure.",
+      "Compatible PNG textures under assets/minecraft/textures/ were copied into Bedrock-style texture folders.",
       "",
       "WHAT STILL NEEDS WORK",
       "- Java gameplay code, entities, blocks, items, recipes, GUIs, and event handlers are NOT converted.",
@@ -108,39 +149,44 @@ app.post("/api/convert", upload.single("modFile"), (req, res) => {
     ].join("\n")));
 
     for (const item of textureEntries) {
-      output.addFile(packRoot + item.target, item.entry.getData());
+      output.addFile(item.target, item.entry.getData());
     }
 
-    const mcpackBuffer = output.toBuffer();
+    // STORE avoids spending extra CPU recompressing PNG files already compressed internally.
+    const mcpackBuffer = output.toBuffer({ compression: "STORE" });
     const summary = {
       source: req.file.originalname,
       archiveEntries: entries.length,
       texturesCopied: textureEntries.length,
       loader: [hasFabric && "Fabric", hasForge && "Forge", hasQuilt && "Quilt", hasForgeLegacy && "Legacy Forge"].filter(Boolean),
-      outputName: packName + ".mcpack",
+      outputName: `${packName}.mcpack`,
       limitations: [
         "This creates a resource-pack starter, not a complete mod conversion.",
         "Java gameplay code and mod logic must be rewritten for Bedrock.",
         "Models, recipes, entities, sounds, and animations may need manual work."
       ]
     };
+
     res.set({
       "Content-Type": "application/octet-stream",
       "Content-Disposition": `attachment; filename="${packName}.mcpack"`,
-      "X-Conversion-Summary": Buffer.from(JSON.stringify(summary)).toString("base64")
+      "X-Conversion-Summary": Buffer.from(JSON.stringify(summary)).toString("base64"),
+      "Cache-Control": "no-store"
     });
     res.send(mcpackBuffer);
-  } catch (err) {
-    console.error("Archive processing error:", err.message);
-    res.status(400).json({ error: "Could not read this archive. Make sure it is a valid .jar or .zip file." });
+    console.log(`Conversion complete: ${packName}.mcpack (${mcpackBuffer.length} bytes) in ${Date.now() - startedAt} ms`);
+  } catch (error) {
+    console.error("Archive processing error:", error.stack || error.message);
+    return res.status(400).json({ error: "Could not read this archive. Make sure it is a valid .jar or .zip file and is not damaged." });
   }
 });
 
-app.use((err, _req, res, _next) => {
-  if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+app.use((error, _req, res, _next) => {
+  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
     return res.status(413).json({ error: "File is too large. Maximum upload size is 100 MB." });
   }
-  res.status(400).json({ error: err.message || "Upload failed." });
+  console.error("Request error:", error.message);
+  return res.status(400).json({ error: error.message || "Upload failed." });
 });
 
-app.listen(PORT, () => console.log(`Java2Bedrock Converter running at http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`Java2Bedrock Converter running on port ${PORT}`));
