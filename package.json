@@ -1,0 +1,14 @@
+{
+  "name": "java2bedrock-converter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A safe Java mod analyzer and Bedrock resource-pack starter generator",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "dev": "node --watch server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}
